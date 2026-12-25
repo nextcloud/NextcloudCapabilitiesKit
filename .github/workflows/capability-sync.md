@@ -6,6 +6,7 @@ name: Capability sync
 on:
   schedule: every 6h
   workflow_dispatch:
+  report-blocked-version: false
 
 permissions:
   contents: read
