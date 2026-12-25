@@ -22,6 +22,15 @@ network: defaults
 timeout-minutes: 30
 
 steps:
+  - name: Detect capability changes
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    shell: bash
+    run: |
+      python3 Automation/detect_capability_drift.py \
+        --output /tmp/gh-aw/agent/capability-drift.json \
+        --markdown-output /tmp/gh-aw/agent/capability-drift.md \
+        --source-diff /tmp/gh-aw/agent/capability-drift.diff
   - name: Verify Swift toolchain
     shell: bash
     run: swift --version
@@ -113,11 +122,10 @@ Open a change only for a confirmed public capabilities contract change that
 requires a Swift model or focused test update. Upstream commit hashes and
 provider source edits alone do not justify a pull request or fallback issue.
 
-1. Run `GITHUB_OUTPUT=/tmp/gh-aw/agent/gh_output.txt python3
-   Automation/detect_capability_drift.py`, then read both files under
-   `.automation/`. When inspecting downloaded files under `/tmp/gh-aw/agent/`,
-   use the allowed shell commands such as `cat`, `head`, or `sed`; do not use
-   the `view` tool for those temporary files.
+1. Read the prepared `capability-drift.json` and `capability-drift.md` under
+   `/tmp/gh-aw/agent/` using `cat`. The runner has already fetched the upstream
+   revisions. Use `cat` or `sed` to review `capability-drift.diff` in the same
+   directory for all changed sources. Report missing inputs as incomplete.
 2. If `hasCapabilitySourceChanges` is `false`, call `noop`
    with the compared revisions. Do not modify files.
 3. The detector compares only the configured capability-provider paths between

@@ -11,8 +11,10 @@ workflow or webhook in the upstream repository.
 
 `capability-sync.md` is a GitHub Agentic Workflow that polls
 `nextcloud/server` every six hours and can also be started manually. Its generated
-`capability-sync.lock.yml` executes the workflow. The agent runs the detector,
-interprets changed provider sources, and opens at most one draft pull request
+`capability-sync.lock.yml` executes the workflow. Before the agent starts, the runner uses
+its read-only GitHub token to fetch both trees and the changed source blobs.
+It passes the reports and unified diff to the agent under `/tmp/gh-aw/agent/`.
+The agent interprets changed provider sources and opens at most one draft pull request
 at a time when a confirmed public capabilities contract change requires a
 Swift model or focused test update. Provider refactoring and upstream revision
 changes alone produce a quiet no-op, with the explanation kept in the workflow
