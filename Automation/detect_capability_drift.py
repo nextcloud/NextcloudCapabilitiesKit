@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import difflib
 import json
 import os
 import re
@@ -198,6 +200,42 @@ def capability_tree_changes(
     return changed
 
 
+def source_diff(
+    api_url: str,
+    repository: str,
+    token: str | None,
+    changes: list[ChangedFile],
+    before: dict[str, str],
+    after: dict[str, str],
+) -> str:
+    def lines(sha: str | None) -> list[str]:
+        if sha is None:
+            return []
+        blob = api_request(api_url, f"repos/{repository}/git/blobs/{sha}", token)
+        content = blob.get("content")
+        if blob.get("encoding") != "base64" or not isinstance(content, str):
+            raise CapabilitySyncError(f"Missing base64 content for blob {sha}")
+        try:
+            data = base64.b64decode("".join(content.split()), validate=True)
+            return data.decode("utf-8").splitlines()
+        except ValueError as error:
+            raise CapabilitySyncError(f"Invalid source data for blob {sha}") from error
+
+    diff = []
+    for change in changes:
+        path = change.filename
+        diff.extend(
+            difflib.unified_diff(
+                lines(before.get(path)),
+                lines(after.get(path)),
+                fromfile=f"a/{path}",
+                tofile=f"b/{path}",
+                lineterm="",
+            )
+        )
+    return "".join(line + "\n" for line in diff)
+
+
 def report(
     upstream: Upstream,
     from_revision: str,
@@ -308,6 +346,11 @@ def parse_arguments() -> argparse.Namespace:
         help="Path for the human-readable drift report",
     )
     parser.add_argument(
+        "--source-diff",
+        type=Path,
+        help="Write a unified diff of the changed provider sources",
+    )
+    parser.add_argument(
         "--github-output",
         type=Path,
         default=Path(os.environ["GITHUB_OUTPUT"]) if "GITHUB_OUTPUT" in os.environ else None,
@@ -348,12 +391,19 @@ def main() -> int:
 
     from_files = tree_files(arguments.api_url, upstream.repository, from_revision, arguments.token)
     to_files = tree_files(arguments.api_url, upstream.repository, to_revision, arguments.token)
-    result = report(
-        upstream,
-        from_revision,
-        to_revision,
-        capability_tree_changes(from_files, to_files, source_paths),
-    )
+    changes = capability_tree_changes(from_files, to_files, source_paths)
+    result = report(upstream, from_revision, to_revision, changes)
+    if arguments.source_diff:
+        diff = source_diff(
+            arguments.api_url,
+            upstream.repository,
+            arguments.token,
+            changes,
+            from_files,
+            to_files,
+        )
+        arguments.source_diff.parent.mkdir(parents=True, exist_ok=True)
+        arguments.source_diff.write_text(diff, encoding="utf-8")
 
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
     arguments.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
